@@ -21,15 +21,19 @@ public class ConfigService {
     ConfigMapper configMapper;
 
     public Result getValue(String name) {
+        // 查詢不再順便新增資料；沒有這筆設定時回空字串（與原本回傳一致）
         String value = configMapper.getValue(name);
-        return Result.success(value);
+        return Result.success(value == null ? "" : value);
     }
 
     public Result updateValue(ConfigEntity updateConfig) {
         ConfigEntity config = new ConfigEntity();
         BeanUtils.copyProperties(updateConfig, config);
 
-        int res = configMapper.updateValue(config);
+        // 設定不存在時改為新增（原本靠查詢時自動補一筆空值）
+        int res = configMapper.getValue(config.getName()) == null
+                ? configMapper.insertValue(config)
+                : configMapper.updateValue(config);
 
         if (res == CommonConstants.DeleteCodeStatus.IS_NOT_DELETE) {
             return Result.failure(ErrorCodeEnum.SYS_ERR_UPDATE_FAILED);

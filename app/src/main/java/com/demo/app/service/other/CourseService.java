@@ -28,13 +28,12 @@ public class CourseService {
     CourseMapper courseMapper;
 
     public Result list(SearchFilter searchFilter) {
-        PageHelper.startPage(searchFilter.getPageNum(), searchFilter.getPageSize());
-
         SearchCourseDto searchCourseDto = new SearchCourseDto();
         if (Objects.nonNull(searchFilter.getFilters())) {
             searchCourseDto = getSearchCourseDto(searchFilter.getFilters());
         }
 
+        PageHelper.startPage(searchFilter.getPageNum(), searchFilter.getPageSize());
         List<CourseEntity> courseList = courseMapper.selectCourse(searchCourseDto);
 
         for (CourseEntity course : courseList) {
@@ -124,7 +123,15 @@ public class CourseService {
             }
         }
     }
+    @Transactional(rollbackFor = Exception.class)
     public Result del(BatchDeleteDto batchDelete) {
+        // 已有排課或報名的課程不可刪（刪了排課清單會整筆消失但費用還在）；要下架請改狀態
+        if (courseMapper.countCourseReference(batchDelete.getIds()) > 0) {
+            return Result.failure(ErrorCodeEnum.COURSE_ERR_REFERENCED_CANNOT_DELETE);
+        }
+        for (Integer id : batchDelete.getIds()) {
+            courseMapper.deleteCourseFee(id);
+        }
         courseMapper.deleteBatchIds(batchDelete.getIds());
         return Result.success();
     }

@@ -76,6 +76,16 @@
         </foreach>
     </insert>
 
+    <!-- 課程被排課或報名引用的筆數 -->
+    <select id="countCourseReference" resultType="java.lang.Integer">
+        SELECT
+            (SELECT COUNT(1) FROM tsva_class WHERE course_id IN
+            <foreach collection="ids" item="cid" open="(" separator="," close=")">#{cid}</foreach>)
+            +
+            (SELECT COUNT(1) FROM tsva_apply WHERE course_id IN
+            <foreach collection="ids" item="cid" open="(" separator="," close=")">#{cid}</foreach>)
+    </select>
+
     <delete id="deleteCourseFee">
         DELETE FROM tsva_course_fee
         WHERE course_id = #{id}

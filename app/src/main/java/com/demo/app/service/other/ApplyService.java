@@ -21,6 +21,7 @@ import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.stream.Collectors;
 
 @Service
 public class ApplyService {
@@ -29,13 +30,12 @@ public class ApplyService {
     ApplyMapper applyMapper;
 
     public Result list(SearchFilter searchFilter) {
-        PageHelper.startPage(searchFilter.getPageNum(), searchFilter.getPageSize());
-
         SearchApplyDto searchApplyDto = new SearchApplyDto();
         if (Objects.nonNull(searchFilter.getFilters())) {
             searchApplyDto = getSearchApplyDto(searchFilter.getFilters());
         }
 
+        PageHelper.startPage(searchFilter.getPageNum(), searchFilter.getPageSize());
         List<ApplyEntity> applyList = applyMapper.selectApply(searchApplyDto);
 
         for (ApplyEntity apply : applyList) {
@@ -75,6 +75,17 @@ public class ApplyService {
 
     @Transactional(rollbackFor = Exception.class)
     public Result insert(ApplyEntity insertApply) {
+        // 學員去重；同一課程同一天已報名過的學員不可再報
+        List<Integer> studentIds = insertApply.getApplyStudent() == null ? new ArrayList<>()
+                : insertApply.getApplyStudent().stream().map(ApplyStudentEntity::getStudentId)
+                        .filter(Objects::nonNull).distinct().collect(Collectors.toList());
+        if (studentIds.isEmpty()) {
+            return Result.failure(ErrorCodeEnum.SYS_ERR_VALIDATION_MISSING_PARAMS.setParam("applyStudent"));
+        }
+        if (insertApply.getCourseId() != null && insertApply.getApplyDate() != null
+                && applyMapper.countDuplicateApply(insertApply.getCourseId(), insertApply.getApplyDate(), studentIds) > 0) {
+            return Result.failure(ErrorCodeEnum.APPLY_ERR_DUPLICATED);
+        }
         ApplyEntity apply = new ApplyEntity();
         BeanUtils.copyProperties(insertApply, apply);
         int res = applyMapper.insertApply(apply);
@@ -82,10 +93,10 @@ public class ApplyService {
             return Result.failure(ErrorCodeEnum.SYS_ERR_CREATE_FAILED);
         } else {
             ArrayList<ApplyStudentEntity> applyStudent = new ArrayList<>();
-            insertApply.getApplyStudent().forEach((e) -> {
+            studentIds.forEach((studentId) -> {
                 ApplyStudentEntity student = new ApplyStudentEntity();
                 student.setApplyId(apply.getId());
-                student.setStudentId(e.getStudentId());
+                student.setStudentId(studentId);
                 applyStudent.add(student);
             });
             int resapplyStudent = applyMapper.insertApplyStudent(applyStudent);
@@ -101,32 +112,11 @@ public class ApplyService {
     }
 
     @Transactional(rollbackFor = Exception.class)
-    public Result update(ApplyEntity updateApply) {
-        ApplyEntity apply = new ApplyEntity();
-        BeanUtils.copyProperties(updateApply, apply);
-
-        int res = applyMapper.updateApply(apply);
-
-        if (res == CommonConstants.DeleteCodeStatus.IS_NOT_DELETE) {
-            return Result.failure(ErrorCodeEnum.SYS_ERR_UPDATE_FAILED);
-        } else {
-            ArrayList<ApplyStudentEntity> applyStudent = new ArrayList<>();
-            updateApply.getApplyStudent().forEach((e) -> {
-                ApplyStudentEntity student = new ApplyStudentEntity();
-                student.setApplyId(apply.getId());
-                student.setStudentId(e.getStudentId());
-                applyStudent.add(student);
-            });
-            applyMapper.deleteApplyStudent(apply.getId());
-            int resapplyStudent = applyMapper.insertApplyStudent(applyStudent);
-            if (resapplyStudent == CommonConstants.DeleteCodeStatus.IS_NOT_DELETE) {
-                return Result.failure(ErrorCodeEnum.SYS_ERR_UPDATE_FAILED);
-            } else {
-                return Result.success();
-            }
-        }
-    }
     public Result del(BatchDeleteDto batchDelete) {
+        // 報名學員明細一併刪除，不留孤兒資料
+        for (Integer id : batchDelete.getIds()) {
+            applyMapper.deleteApplyStudent(id);
+        }
         applyMapper.deleteBatchIds(batchDelete.getIds());
         return Result.success();
     }

@@ -5,6 +5,8 @@ import model.dto.other.ApplyEntity;
 import model.dto.other.ApplyStudentEntity;
 import model.dto.other.SearchApplyDto;
 
+import org.apache.ibatis.annotations.Param;
+
 import java.util.List;
 
 public interface ApplyMapper extends BaseMapper<ApplyEntity> {
@@ -13,7 +15,7 @@ public interface ApplyMapper extends BaseMapper<ApplyEntity> {
 
     String selectApplyStudentShow(Integer id);
     Integer insertApply(ApplyEntity apply);
-    Integer updateApply(ApplyEntity apply);
+    Integer countDuplicateApply(@Param("courseId") Integer courseId, @Param("applyDate") java.sql.Timestamp applyDate, @Param("studentIds") List<Integer> studentIds);
     Integer insertApplyStudent(List<ApplyStudentEntity> applyStudent);
     void deleteApplyStudent(Integer id);
 }
