@@ -13,7 +13,7 @@
             A.amount,
             A.status,
             A.update_user AS updateUser,
-            B.user_name_en AS updateUserName,
+            C.user_name_en AS updateUserName,
             A.update_time AS updateTime,
             0 AS expand,
             IFNULL(A.memo, '') AS memo,
@@ -69,7 +69,7 @@
 
     <update id="calculateFeeById">
         UPDATE tsva_fee F,
-            (SELECT SUM(FD.class_fee) AS fee, SUM(FD.class_hours) AS hours FROM tsva_fee_detail FD WHERE FD.fee_id = #{id}) A
+            (SELECT IFNULL(SUM(FD.class_fee), 0) AS fee, IFNULL(SUM(FD.class_hours), 0) AS hours FROM tsva_fee_detail FD WHERE FD.fee_id = #{id}) A
         SET
             F.amount = A.fee,
             F.hours = A.hours,
@@ -99,6 +99,39 @@
         FROM tsva_fee_detail
         WHERE class_id = #{classId}
     </select>
+
+    <!-- 找當期同類型且仍為 new 的帳單；鎖定讀取，讀到的是最新已提交資料 -->
+    <select id="getNewFeeIdForUpdate" resultType="java.lang.Integer">
+        SELECT id
+        FROM tsva_fee
+        WHERE user_id = #{userId}
+          AND period = #{period}
+          AND type = #{type}
+          AND status = 'new'
+        ORDER BY id
+        LIMIT 1
+        FOR UPDATE
+    </select>
+
+    <!-- 同一使用者的「查帳單，沒有就新增」排隊執行 -->
+    <select id="lockUser" resultType="java.lang.Integer">
+        SELECT id FROM sys_user WHERE id = #{userId} FOR UPDATE
+    </select>
+
+    <select id="countNotNewFeeByClassId" resultType="java.lang.Integer">
+        SELECT COUNT(1)
+        FROM tsva_fee_detail FD
+        INNER JOIN tsva_fee F ON F.id = FD.fee_id
+        WHERE FD.class_id = #{classId}
+          AND IFNULL(F.status, 'new') &lt;&gt; 'new'
+    </select>
+
+    <delete id="deleteEmptyNewFee">
+        DELETE FROM tsva_fee
+        WHERE id = #{id}
+          AND status = 'new'
+          AND NOT EXISTS (SELECT 1 FROM tsva_fee_detail FD WHERE FD.fee_id = #{id})
+    </delete>
 
     <select id="getMailSetting" resultType="model.dto.other.MailSettingEntity">
         SELECT
@@ -134,10 +167,10 @@
         WHERE
         1 = 1
         <if test="startDate != null">
-            and DATE_FORMAT(A.deposit_date,'%Y-%m-%d') >= DATE_FORMAT(#{startDate},'%Y-%m-%d')
+            and A.deposit_date &gt;= DATE(#{startDate})
         </if>
         <if test="endDate != null">
-            and DATE_FORMAT(A.deposit_date,'%Y-%m-%d') &lt;= DATE_FORMAT(#{endDate},'%Y-%m-%d')
+            and A.deposit_date &lt; DATE_ADD(DATE(#{endDate}), INTERVAL 1 DAY)
         </if>
         <if test="type != null">
             and A.type = #{type}
@@ -146,6 +179,18 @@
             and A.user_id = #{userId}
         </if>
         ORDER BY A.deposit_date DESC
+    </select>
+
+    <select id="getDepositById" resultType="model.dto.other.DepositEntity">
+        SELECT
+            id,
+            user_id AS userId,
+            type,
+            deposit,
+            fee_id AS feeId,
+            class_id AS classId
+        FROM tsva_deposit
+        WHERE id = #{id}
     </select>
 
     <select id="getSummaryDeposit" resultType="java.lang.Integer">
@@ -209,11 +254,27 @@
             classroom_fee AS classroomFee,
             class_coach_name AS classCoachName,
             class_student_name AS classStudentName
-        FROM tsva_classroom_fee
-        WHERE period = #{period}
-          AND type = #{type}
+        FROM tsva_classroom_fee CF
+        WHERE CF.period = #{period}
+          AND CF.type = #{type}
         <if test="user != null and user != ''">
-            and class_coach_name LIKE CONCAT('%', #{user}, '%')
+            <!-- 輸入的剛好是某位教練的全名時，以教練 id 精確比對（Amy 不再撈到 Amyra）；否則維持原本的模糊搜尋 -->
+            AND (
+                EXISTS (
+                    SELECT 1 FROM tsva_class_coach CC
+                    INNER JOIN sys_user U ON U.id = CC.coach_id
+                    WHERE CC.class_id = CF.class_id
+                      AND (U.user_name_en = #{user} OR U.user_name_ch = #{user})
+                )
+                OR (
+                    NOT EXISTS (
+                        SELECT 1 FROM tsva_class_coach CC2
+                        INNER JOIN sys_user U2 ON U2.id = CC2.coach_id
+                        WHERE U2.user_name_en = #{user} OR U2.user_name_ch = #{user}
+                    )
+                    AND CF.class_coach_name LIKE CONCAT('%', #{user}, '%')
+                )
+            )
         </if>
     </select>
 </mapper>

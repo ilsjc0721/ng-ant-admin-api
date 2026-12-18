@@ -76,7 +76,15 @@ ErrorCodeEnum {
 
     /****************************** 分隔符 **************************************/
     FEE_ERR_CLASS_CANNOT_DELETE(4001, "課程尚有費用, 不可刪除"),
-    CLASS_ERR_CHECKED_CANNOT_UPDATE(4002, "課程已做到課確認, 不可修改");
+    CLASS_ERR_CHECKED_CANNOT_UPDATE(4002, "課程已做到課確認, 不可修改"),
+    CLASS_ERR_ALREADY_CHECKED(4003, "課程不存在或已做過到課確認，請重新整理後再試"),
+    FEE_ERR_NOT_NEW_CANNOT_ROLLBACK(4004, "相關費用已確認出帳，不可變更到課確認"),
+    DEPOSIT_ERR_SYSTEM_ROW(4005, "系統產生的扣款紀錄不可手動修改或刪除"),
+    CLASS_ERR_OVER_LIMIT(4006, "排課學員人數超過課程人數上限"),
+    APPLY_ERR_DUPLICATED(4007, "學員已報名相同日期的同一課程"),
+    COURSE_ERR_REFERENCED_CANNOT_DELETE(4008, "課程已有排課或報名資料，不可刪除"),
+    FEE_ERR_MAIL_FAILED(4009, "繳費通知寄送失敗"),
+    CLASS_ERR_CONFIRM_DATA_MISMATCH(4010, "學員上課資料與排課不符或學費未設定，請重新整理後再試");
 
     private Integer code;
 

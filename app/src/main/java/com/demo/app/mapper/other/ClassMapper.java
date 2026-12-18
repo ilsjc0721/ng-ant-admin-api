@@ -32,10 +32,12 @@ public interface ClassMapper extends BaseMapper<ClassEntity> {
     void deleteClassStudent(Integer id);
 
     List<ClassCalendar> getClassCalendar_All(String classMonth);
-    List<ClassCalendar> getClassCalendar_Coach(Integer id, String classMonth);
+    List<ClassCalendar> getClassCalendar_Coach(@Param("id") Integer id, @Param("classMonth") String classMonth);
     List<ClassCalendar> getClassCalendar_Student(@Param("id") Integer id,@Param("classMonth") String classMonth);
 
-    Integer updateClassStatus(ClassConfirmRequest classConfirmRequest);
+    Integer markClassChecked(@Param("id") Integer id, @Param("updateUser") Integer updateUser);
+    Integer unmarkClassChecked(@Param("id") Integer id, @Param("updateUser") Integer updateUser);
+    Integer lockClass(Integer id);
     Integer updateClassStudent(ClassStudentRequest classStudentEntity);
 
     Integer getCheckedCount(Integer id);
