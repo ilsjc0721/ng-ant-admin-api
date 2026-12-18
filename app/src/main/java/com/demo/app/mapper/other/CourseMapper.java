@@ -14,4 +14,5 @@ public interface CourseMapper extends BaseMapper<CourseEntity>{
     Integer updateCourse(CourseEntity course);
     Integer insertCourseFee(List<CourseFeeEntity> courseFee);
     void deleteCourseFee(Integer id);
+    Integer countCourseReference(@org.apache.ibatis.annotations.Param("ids") List<Integer> ids);
 }

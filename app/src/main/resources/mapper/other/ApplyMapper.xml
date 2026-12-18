@@ -18,10 +18,10 @@
         WHERE
         1 = 1
         <if test="startDate != null">
-            and DATE_FORMAT(A.apply_date,'%Y-%m-%d') >= DATE_FORMAT(#{startDate},'%Y-%m-%d')
+            and A.apply_date &gt;= DATE(#{startDate})
         </if>
         <if test="endDate != null">
-            and DATE_FORMAT(A.apply_date,'%Y-%m-%d') &lt;= DATE_FORMAT(#{endDate},'%Y-%m-%d')
+            and A.apply_date &lt; DATE_ADD(DATE(#{endDate}), INTERVAL 1 DAY)
         </if>
         <if test="updateUser != null">
             and A.update_user = #{updateUser}
@@ -62,17 +62,20 @@
         (#{courseId}, #{applyDate}, #{updateUser}, #{updateTime})
     </insert>
 
-    <update id="updateApply" parameterType="model.dto.other.ApplyEntity" >
-        UPDATE tsva_apply SET
-            `apply_date` = #{applyDate},
-            `course_id` = #{courseId},
-            `start_time` = #{startTime},
-            `end_time` = #{endTime},
-            `hours` =  #{hours},
-            `update_user` = #{updateUser},
-            `update_time` = #{updateTime}
-        WHERE id = #{id}
-    </update>
+    <!-- 同一課程、同一天，清單中的學員是否已報名 -->
+    <select id="countDuplicateApply" resultType="java.lang.Integer">
+        SELECT COUNT(1)
+        FROM tsva_apply AS A
+        INNER JOIN tsva_apply_student AS S
+            ON S.apply_id = A.id
+        WHERE A.course_id = #{courseId}
+          AND A.apply_date &gt;= DATE(#{applyDate})
+          AND A.apply_date &lt; DATE_ADD(DATE(#{applyDate}), INTERVAL 1 DAY)
+          AND S.student_id IN
+        <foreach collection="studentIds" item="sid" open="(" separator="," close=")">
+            #{sid}
+        </foreach>
+    </select>
 
     <insert id="insertApplyStudent" parameterType="list" >
         insert into tsva_apply_student

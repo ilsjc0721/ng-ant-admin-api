@@ -36,15 +36,15 @@ public class FeeService {
     FeeMapper feeMapper;
 
     public Result updateFeeStatus(UpdateFeeStatusDto updateFeeStatusDto) {
-        if(updateFeeStatusDto.getUserId().equals(null)){
+        if(updateFeeStatusDto.getUserId() == null){
             return Result.failure(ErrorCodeEnum.SYS_ERR_VALIDATION_MISSING_PARAMS.setParam("userId"));
         }
 
-        if(updateFeeStatusDto.getId().equals(null)){
+        if(updateFeeStatusDto.getId() == null){
             return Result.failure(ErrorCodeEnum.SYS_ERR_VALIDATION_MISSING_PARAMS.setParam("id"));
         }
 
-        if(updateFeeStatusDto.getStatus().equals(null)){
+        if(updateFeeStatusDto.getStatus() == null){
             return Result.failure(ErrorCodeEnum.SYS_ERR_VALIDATION_MISSING_PARAMS.setParam("status"));
         }
 
@@ -59,7 +59,7 @@ public class FeeService {
         }
     }
     public Result getFee(SearchFeeReportDto searchFeeReportDto) {
-        if(searchFeeReportDto.getUserId().equals(0)){
+        if(Objects.equals(searchFeeReportDto.getUserId(), 0)){
             searchFeeReportDto.setUserId(null);
         }
         List<FeeReportEntity> feeList = feeMapper.getFee(searchFeeReportDto);
@@ -73,7 +73,7 @@ public class FeeService {
     }
 
     public Result getCoachFee(SearchFeeReportDto searchFeeReportDto) {
-        if(searchFeeReportDto.getType().equals(null)){
+        if(searchFeeReportDto.getType() == null){
             return Result.failure(ErrorCodeEnum.SYS_ERR_VALIDATION_MISSING_PARAMS.setParam("type"));
         }
 
@@ -88,7 +88,7 @@ public class FeeService {
     }
 
     public Result getTuitionFee(SearchFeeReportDto searchFeeReportDto) {
-        if(searchFeeReportDto.getType().equals(null)){
+        if(searchFeeReportDto.getType() == null){
             return Result.failure(ErrorCodeEnum.SYS_ERR_VALIDATION_MISSING_PARAMS.setParam("type"));
         }
 
@@ -103,6 +103,10 @@ public class FeeService {
     }
 
     public Result sendFeeMail(@RequestBody FeeMailRequest feeMailRequest){
+        // 期別與帳單 id 至少要有一個，否則會對所有帳單寄信
+        if (StringUtils.isEmpty(feeMailRequest.getPeriod()) && feeMailRequest.getFeeId() == null) {
+            return Result.failure(ErrorCodeEnum.SYS_ERR_VALIDATION_MISSING_PARAMS.setParam("period"));
+        }
 
         String pwd = "euezgnczlagymohe";
         String mailFrom = "ilsjc0721@gmail.com";
@@ -112,7 +116,10 @@ public class FeeService {
             mailFrom = mailSetting.getMailFrom();
             pwd = mailSetting.getPwd();
         }
-        if (!feeMailRequest.getPeriod().isEmpty()){
+        // 逐封處理：一封失敗不影響其他封，最後回報沒寄出的名單
+        int sentCount = 0;
+        List<String> failedList = new ArrayList<>();
+        {
             SearchFeeReportDto searchFee = new SearchFeeReportDto();
             if (feeMailRequest.getPeriod() != null)
                 searchFee.setPeriod(feeMailRequest.getPeriod());
@@ -120,15 +127,17 @@ public class FeeService {
                 searchFee.setFeeId(feeMailRequest.getFeeId());
             List<FeeReportEntity> feeList = feeMapper.getFee(searchFee);
             for (FeeReportEntity fee : feeList) {
-                if (fee.getEmail() == null){
+                if (StringUtils.isEmpty(fee.getEmail())){
+                    failedList.add(fee.getUserName() + "(未設定Email)");
                     continue;
                 }
+                try {
                 List<FeeDetailReportEntity> feeDetailList = feeMapper.getFeeDetail(fee.getId());
                 StringBuilder str = new StringBuilder();
-                str.append("Fee period:" + feeMailRequest.getPeriod() + "<br/>");
+                str.append("Fee period:" + fee.getPeriod() + "<br/>");
                 str.append("Type:" + fee.getType() + "<br/>");
-                str.append("Total hours:" + fee.getHours().toString() + "<br/>");
-                str.append("Total fee:" + fee.getAmount().toString() + "<br/>");
+                str.append("Total hours:" + (fee.getHours() == null ? "0" : fee.getHours().toString()) + "<br/>");
+                str.append("Total fee:" + (fee.getAmount() == null ? "0" : fee.getAmount().toString()) + "<br/>");
                 str.append("Status:" + fee.getStatus() + "<br/>");
                 str.append("Memo:" + fee.getMemo() + "<br/>");
                 str.append("<table border=\"1\" cellpadding=\"1\" cellspacing=\"1\"> <tbody>");
@@ -144,21 +153,34 @@ public class FeeService {
                     str.append("<tr>");
                     str.append("<td>" + DateUtils.parseDateToStr("yyyy-MM-dd", feeDetail.getClassDate()) +"</td>");
                     str.append("<td>" + feeDetail.getClassName() +"</td>");
-                    str.append("<td>" + feeDetail.getClassHours().toString() +"</td>");
-                    str.append("<td>" + feeDetail.getClassFee().toString() +"</td>");
+                    str.append("<td>" + feeDetail.getClassHours() +"</td>");
+                    str.append("<td>" + feeDetail.getClassFee() +"</td>");
                     str.append("<td>" + feeDetail.getClassCoachName() +"</td>");
                     str.append("<td>" + feeDetail.getClassStudentName() +"</td>");
                     str.append("</tr>");
                 }
                 str.append("</tbody> </table>");
-                sendMail(mailFrom, pwd, fee.getEmail(), feeMailRequest.getSubject(), str.toString());
+                if (sendMail(mailFrom, pwd, fee.getEmail(), feeMailRequest.getSubject(), str.toString())) {
+                    sentCount++;
+                } else {
+                    failedList.add(fee.getUserName());
+                }
+                } catch (Exception e) {
+                    e.printStackTrace();
+                    failedList.add(fee.getUserName());
+                }
 //                sendMail(mailFrom, pwd, "kyle.summer@gmail.com", feeMailRequest.getSubject(), str.toString());
             }
+        }
+        if (!failedList.isEmpty()) {
+            return Result.failure(ErrorCodeEnum.FEE_ERR_MAIL_FAILED.getCode(),
+                    ErrorCodeEnum.FEE_ERR_MAIL_FAILED.getMsg() + "：" + String.join("、", failedList) + "（已成功寄出 " + sentCount + " 封）");
         }
         return Result.success();
     }
 
-    private Result sendMail(String mailFrom, String pwd, String mailTo, String subject, String content){
+    /** 寄出回傳 true；SMTP 失敗回傳 false（不再被當成成功） */
+    private boolean sendMail(String mailFrom, String pwd, String mailTo, String subject, String content){
         Properties properties = new Properties();
         properties.setProperty("mail.transport.protocol", "smtp");
         properties.setProperty("mail.host", "smtp.gmail.com");
@@ -185,19 +207,18 @@ public class FeeService {
             transport.close();
         }catch (MessagingException mex) {
             mex.printStackTrace();
-            return Result.failure(566, mex.toString());
+            return false;
         }
-        return Result.success();
+        return true;
     }
 
     public Result getDeposit(SearchFilter searchFilter) {
-        PageHelper.startPage(searchFilter.getPageNum(), searchFilter.getPageSize());
-
         SearchDepositDto searchDepositDto = new SearchDepositDto();
         if (Objects.nonNull(searchFilter.getFilters())) {
             searchDepositDto = getSearchDepositDto(searchFilter.getFilters());
         }
 
+        PageHelper.startPage(searchFilter.getPageNum(), searchFilter.getPageSize());
         List<DepositEntity> depositList = feeMapper.getDeposit(searchDepositDto);
 
         PageInfo<DepositEntity> selectDepositPageInfo = new PageInfo<>(depositList);
@@ -232,13 +253,24 @@ public class FeeService {
         return Result.success(value);
     }
 
+    /** 退費一律以負數儲存（不論使用者輸入正或負），新增與編輯共用；其他類型原樣保留。 */
+    static Integer normalizeDepositSign(String type, Integer deposit) {
+        if (deposit == null || !Objects.equals(type, "退費")) {
+            return deposit;
+        }
+        return -Math.abs(deposit);
+    }
+
+    /** 到課確認自動產生的扣款列（帶 class_id）只能由取消到課確認還原，不可手動改刪。 */
+    private static boolean isSystemDeposit(DepositEntity deposit) {
+        return deposit.getClassId() != null && deposit.getClassId() != 0;
+    }
+
     @Transactional(rollbackFor = Exception.class)
     public Result insertDeposit(DepositEntity insertDeposit) {
         DepositEntity deposit = new DepositEntity();
         BeanUtils.copyProperties(insertDeposit, deposit);
-        if (Objects.equals(deposit.getType(), "退費")) {
-            deposit.setDeposit(-deposit.getDeposit());
-        }
+        deposit.setDeposit(normalizeDepositSign(deposit.getType(), deposit.getDeposit()));
         int res = feeMapper.insertDeposit(deposit);
         if (res == CommonConstants.DeleteCodeStatus.IS_NOT_DELETE) {
             return Result.failure(ErrorCodeEnum.SYS_ERR_CREATE_FAILED);
@@ -252,6 +284,16 @@ public class FeeService {
         DepositEntity deposit = new DepositEntity();
         BeanUtils.copyProperties(updateDeposit, deposit);
 
+        // 類型與是否為系統列以資料庫現有資料為準（編輯時前端不會送 type）
+        DepositEntity existing = deposit.getId() == null ? null : feeMapper.getDepositById(deposit.getId());
+        if (existing == null) {
+            return Result.failure(ErrorCodeEnum.SYS_ERR_RECORD_NOT_FOUND);
+        }
+        if (isSystemDeposit(existing)) {
+            return Result.failure(ErrorCodeEnum.DEPOSIT_ERR_SYSTEM_ROW);
+        }
+        deposit.setDeposit(normalizeDepositSign(existing.getType(), deposit.getDeposit()));
+
         int res = feeMapper.updateDeposit(deposit);
 
         if (res == CommonConstants.DeleteCodeStatus.IS_NOT_DELETE) {
@@ -261,12 +303,16 @@ public class FeeService {
         }
     }
     public Result delDeposit(DepositEntity delDeposit) {
+        DepositEntity existing = delDeposit.getId() == null ? null : feeMapper.getDepositById(delDeposit.getId());
+        if (existing != null && isSystemDeposit(existing)) {
+            return Result.failure(ErrorCodeEnum.DEPOSIT_ERR_SYSTEM_ROW);
+        }
         feeMapper.delDeposit(delDeposit.getId());
         return Result.success();
     }
 
     public Result getRevenue(SearchFeeReportDto searchFeeReportDto) {
-        if(searchFeeReportDto.getUserId().equals(0)){
+        if(Objects.equals(searchFeeReportDto.getUserId(), 0)){
             searchFeeReportDto.setUserId(null);
         }
         List<RevenueEntity> revenueList = feeMapper.getRevenue(searchFeeReportDto);

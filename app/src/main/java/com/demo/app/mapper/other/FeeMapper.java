@@ -18,11 +18,18 @@ public interface FeeMapper extends BaseMapper<FeeEntity> {
 
     List<Integer> getFeeIdByClassId(Integer classId);
 
+    Integer getNewFeeIdForUpdate(@Param("userId") Integer userId, @Param("period") String period, @Param("type") String type);
+    Integer lockUser(Integer userId);
+    Integer countNotNewFeeByClassId(Integer classId);
+    Integer deleteEmptyNewFee(@Param("id") Integer id);
+
     MailSettingEntity getMailSetting();
 
     Integer getFeeCount(Integer classId);
 
     List<DepositEntity> getDeposit(SearchDepositDto searchDepositDto);
+
+    DepositEntity getDepositById(Integer id);
 
     Integer getSummaryDeposit(Integer userId);
 

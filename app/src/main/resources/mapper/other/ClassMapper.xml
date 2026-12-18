@@ -91,20 +91,18 @@
     </select>
 
     <select id="getClassStatusById" resultType="String">
-        SELECT IFNULL(F.status, '') AS classStatus
-        FROM tsva_class AS A
-        LEFT JOIN tsva_fee_detail AS FD
-            ON FD.class_id = A.id
-        LEFT JOIN tsva_fee AS F
+        <!-- 有任一張非 new 的帳單就回該狀態，否則 new，沒有帳單回空字串（聚合，結果固定） -->
+        SELECT IFNULL(MAX(CASE WHEN F.status &lt;&gt; 'new' THEN F.status END), IFNULL(MAX(F.status), '')) AS classStatus
+        FROM tsva_fee_detail AS FD
+        INNER JOIN tsva_fee AS F
             ON F.id = FD.fee_id
-        WHERE A.id = #{classId}
-        LIMIT 1
+        WHERE FD.class_id = #{classId}
     </select>
 
     <select id="selectClassCoach" resultType="model.dto.other.ClassCoachResponse">
         SELECT
             A.coach_id AS id,
-            D.user_name_en AS name
+            IFNULL(D.user_name_en, '') AS name
         FROM tsva_class_coach AS A
         LEFT JOIN sys_user AS D
             ON A.coach_id = D.id
@@ -227,12 +225,24 @@
         WHERE id = #{id}
     </update>
 
-    <update id="updateClassStatus" parameterType="model.dto.other.ClassConfirmRequest" >
+    <!-- 到課確認閘門：只有尚未確認的課會被更新，影響列數 1 才可繼續 -->
+    <update id="markClassChecked">
         UPDATE tsva_class SET
-        `course_checked` =  #{courseChecked},
+        `course_checked` = 1,
+        `update_user` = #{updateUser}
+        WHERE id = #{id} AND IFNULL(course_checked, 0) = 0
+    </update>
+
+    <update id="unmarkClassChecked">
+        UPDATE tsva_class SET
+        `course_checked` = 0,
         `update_user` = #{updateUser}
         WHERE id = #{id}
     </update>
+
+    <select id="lockClass" resultType="java.lang.Integer">
+        SELECT id FROM tsva_class WHERE id = #{id} FOR UPDATE
+    </select>
 
     <update id="updateClassStudent" parameterType="model.dto.other.ClassStudentRequest" >
         UPDATE tsva_class_student SET
@@ -266,7 +276,30 @@
         INNER JOIN `tsva_course` B
         ON A.course_id = B.id
         WHERE 1=1
-        AND DATE_FORMAT(A.start_datetime,'%Y%m') = #{classMonth}
+        AND A.start_datetime &gt;= STR_TO_DATE(CONCAT(#{classMonth}, '01'), '%Y%m%d')
+        AND A.start_datetime &lt; DATE_ADD(STR_TO_DATE(CONCAT(#{classMonth}, '01'), '%Y%m%d'), INTERVAL 1 MONTH)
+        ORDER BY DATE_FORMAT(A.start_datetime,'%H:%i');
+    </select>
+
+    <select id="getClassCalendar_Coach" resultType="model.dto.other.ClassCalendar">
+        SELECT
+        DATE_FORMAT(A.start_datetime,'%d') AS days,
+        CASE
+        WHEN B.course_type = "Personal" THEN "orange"
+        ELSE "geekblue"
+        END AS color,
+        CONCAT("(", DATE_FORMAT(A.start_datetime,'%H:%i'), "  ", B.name, ")  ", sp_GetCoach(A.id), " - ", sp_GetStudent(A.id)) AS content
+        FROM `tsva_class` A
+        INNER JOIN `tsva_course` B
+        ON A.course_id = B.id
+        WHERE 1=1
+        AND A.start_datetime &gt;= STR_TO_DATE(CONCAT(#{classMonth}, '01'), '%Y%m%d')
+        AND A.start_datetime &lt; DATE_ADD(STR_TO_DATE(CONCAT(#{classMonth}, '01'), '%Y%m%d'), INTERVAL 1 MONTH)
+        AND EXISTS (
+            SELECT 1 FROM `tsva_class_coach` C
+            WHERE C.class_id = A.id
+            AND C.coach_id = #{id}
+        )
         ORDER BY DATE_FORMAT(A.start_datetime,'%H:%i');
     </select>
 
@@ -281,13 +314,16 @@
         FROM `tsva_class` A
         INNER JOIN `tsva_course` B
         ON A.course_id = B.id
-        INNER JOIN `tsva_class_student` C
-        ON a.id = c.class_id
-        INNER JOIN `sys_user_child` D
-        ON C.student_id = D.id
         WHERE 1=1
-        AND DATE_FORMAT(A.start_datetime,'%Y%m') = #{classMonth}
-        AND D.parent_id = #{id}
+        AND A.start_datetime &gt;= STR_TO_DATE(CONCAT(#{classMonth}, '01'), '%Y%m%d')
+        AND A.start_datetime &lt; DATE_ADD(STR_TO_DATE(CONCAT(#{classMonth}, '01'), '%Y%m%d'), INTERVAL 1 MONTH)
+        AND EXISTS (
+            SELECT 1 FROM `tsva_class_student` C
+            INNER JOIN `sys_user_child` D
+            ON C.student_id = D.id
+            WHERE C.class_id = A.id
+            AND D.parent_id = #{id}
+        )
         ORDER BY DATE_FORMAT(A.start_datetime,'%H:%i');
     </select>
 

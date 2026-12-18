@@ -31,7 +31,6 @@ public class PermissionService {
     PermissionMapper permissionMapper;
 
     public Result selectSysPermissionList(SearchFilter searchFilter) {
-        PageHelper.startPage(searchFilter.getPageNum(),searchFilter.getPageSize());
         JSONObject filters = searchFilter.getFilters();
         QueryWrapper<SysPermission> permissionQueryWrapper = new QueryWrapper<SysPermission>().orderByAsc("order_num");
 
@@ -49,6 +48,7 @@ public class PermissionService {
                 permissionQueryWrapper.eq("status",status);
             }
         }
+        PageHelper.startPage(searchFilter.getPageNum(),searchFilter.getPageSize());
         List<SysPermission> SysPermission = permissionMapper.selectList(permissionQueryWrapper);
         PageInfo<SysPermission> permissionVoPageInfo = new PageInfo<>(SysPermission);
         return Result.success(permissionVoPageInfo);
@@ -102,14 +102,17 @@ public class PermissionService {
     }
 
     public Result deleteSysPermissionByIds(List<Integer> ids) {
-        Integer id = ids.get(0);
+        if (CollectionUtil.isEmpty(ids)) {
+            return Result.failure(ErrorCodeEnum.SYS_ERR_VALIDATION_MISSING_PARAMS.setParam("ids"));
+        }
+        // 清單中每一筆都檢查、都刪除（原本只處理第一筆）；有子選單的不可刪
         List<SysPermission> SysPermission = permissionMapper.selectList(new QueryWrapper<>());
         for (SysPermission permission : SysPermission) {
-            if(permission.getFatherId().equals(id)){
+            if(ids.contains(permission.getFatherId())){
                 return Result.failure(ErrorCodeEnum.SYS_ERR_DELETE_MENU);
             }
         }
-        int res = permissionMapper.deleteById(id);
+        int res = permissionMapper.deleteBatchIds(ids);
         if (res == CommonConstants.DataBaseOperationStatus.IS_FAILURE) {
             return Result.failure(ErrorCodeEnum.SYS_ERR_DELETE_FAILED);
         }
