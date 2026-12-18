@@ -54,7 +54,7 @@ public class ValidEnumValidator implements ConstraintValidator<ValidEnum, Object
     }
 
     private static String enumDetails(Class<? extends Enum<?>> enumClass){
-        StringBuilder message = new StringBuilder("枚举类型范围[ ");
+        StringBuilder message = new StringBuilder("列舉值範圍[ ");
         Object[] objects = enumClass.getEnumConstants();
         try {
             Method code = enumClass.getMethod("getCode");

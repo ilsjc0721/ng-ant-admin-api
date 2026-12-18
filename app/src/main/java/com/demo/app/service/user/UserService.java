@@ -28,12 +28,14 @@ import org.springframework.transaction.annotation.Transactional;
 import result.CommonConstants;
 import result.Result;
 import util.SearchFilter;
+import util.SecurityUtils;
 
 import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -122,6 +124,28 @@ public class UserService {
 
     @Transactional(rollbackFor = Exception.class)
     public Result updateUser(UpdateUserDto updateUserDto) {
+        // 教練、家長的個人資料頁也走這支 API，所以不能只靠 @PreAuthorize：
+        // 沒有帳號編輯權限的人只能改自己，且帳號、狀態、角色、寄信設定一律不採用請求的值
+        RedisUserDto loginUser = SecurityUtils.getLoginUser();
+        Set<String> permissions = loginUser.getPermissions();
+        if (permissions == null || !permissions.contains("default:system:account:edit")) {
+            SysUser self = loginUser.getUser() == null ? null : userMapper.selectById(loginUser.getUser().getId());
+            if (self == null || !Objects.equals(self.getId(), updateUserDto.getId())) {
+                return Result.failure(ErrorCodeEnum.SYS_ERR_UPDATE_FAILED);
+            }
+            updateUserDto.setUserName(self.getUserName());
+            updateUserDto.setAvailable(self.getAvailable());
+            updateUserDto.setRoleId(null);
+            updateUserDto.setEmailAccount(null);
+            updateUserDto.setEmailKey(null);
+        }
+        // user_name 有唯一鍵，先擋下來回可讀的訊息，否則會直接 500
+        QueryWrapper<SysUser> sameNameQuery = new QueryWrapper<SysUser>()
+                .eq("user_name", updateUserDto.getUserName())
+                .ne("id", updateUserDto.getId());
+        if (userMapper.selectCount(sameNameQuery) > 0) {
+            return Result.failure(ErrorCodeEnum.SYS_ERR_ACCOUNT);
+        }
         SysUser sysUser = new SysUser();
         BeanUtils.copyProperties(updateUserDto, sysUser);
         // 修改用户基本信息
@@ -141,14 +165,15 @@ public class UserService {
         // 修改用戶兒童清單
         if (CollectionUtil.isNotEmpty(updateUserDto.getUserChildVoList())) {
             for (UserChild userChild : updateUserDto.getUserChildVoList()) {
-                if (userChild.getId() > 0){
+                // 一律以被編輯的帳號為家長，update 的 SQL 也以此限定，不能改到別人的小孩
+                userChild.setParentId(sysUser.getId());
+                if (userChild.getId() != null && userChild.getId() > 0){
                     // Update
                     userMapper.updateUserChild(userChild);
                 } else {
                     //Insert
                     userMapper.insertUserChild(userChild);
                 }
-                userChild.setParentId(sysUser.getId());
             }
         } else {
             userMapper.deleteUserChild(updateUserDto.getId());

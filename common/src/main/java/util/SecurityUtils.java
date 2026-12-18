@@ -26,7 +26,7 @@ public class SecurityUtils
         }
         catch (Exception e)
         {
-            throw new CustomException("获取用户账户异常", ErrorCodeEnum.SYS_ERR_LOGIN_FAIL.getCode());
+            throw new CustomException("取得用戶帳戶異常", ErrorCodeEnum.SYS_ERR_LOGIN_FAIL.getCode());
         }
     }
 
@@ -41,7 +41,7 @@ public class SecurityUtils
         }
         catch (Exception e)
         {
-            throw new CustomException("获取用户信息异常", ErrorCodeEnum.SYS_ERR_LOGIN_FAIL.getCode());
+            throw new CustomException("取得用戶資訊異常", ErrorCodeEnum.SYS_ERR_LOGIN_FAIL.getCode());
         }
     }
 

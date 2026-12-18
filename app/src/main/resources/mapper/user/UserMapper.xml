@@ -18,10 +18,16 @@
         WHERE
         1 = 1
         <if test="userName != null and userName != ''">
-            and (user.user_name_ch like concat('%',#{userName},'%') or user.user_name_en like concat('%',#{userName},'%'))
+            and (user.user_name_ch like concat('%',#{userName},'%') or user.user_name_en like concat('%',#{userName},'%')
+                or user.user_name like concat('%',#{userName},'%')
+                or exists (
+                    select 1
+                    from sys_user_child child
+                    where child.parent_id = user.id
+                    and (child.user_name_ch like concat('%',#{userName},'%') or child.user_name_en like concat('%',#{userName},'%'))))
         </if>
         <if test="available != null">
-            and is_available = #{available}
+            and user.is_available = #{available}
         </if>
         <if test="mobile != null">
             and user.user_name like concat('%',#{mobile},'%')
@@ -114,6 +120,7 @@
             is_available = #{available}
         WHERE
             id = #{id}
+            AND parent_id = #{parentId}
     </update>
 
     <select id="listUserChild" resultType="model.vo.sys.UserChildVo">
