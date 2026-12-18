@@ -32,11 +32,22 @@ public class AuthenticationEntryPointImpl implements AuthenticationEntryPoint, S
         if(Objects.nonNull(token)){
             try {
                 JwtTokenUtils.getUserPermission(token);
-            }catch (SignatureException signatureException){
+            }catch (Exception invalidToken){
+                // 簽章不符或格式不對的 token 都算無效，不要變成 500
                 ServletUtils.renderString(response, JSON.toJSONString(Result.failure(ErrorCodeEnum.SYS_ERR_TOKEN_SIGNATURE)));
                 return;
             }
             ServletUtils.renderString(response, JSON.toJSONString(Result.failure(ErrorCodeEnum.SYS_ERR_TOKEN_EXPIRE)));
+            return;
+        }
+        // 完全沒帶 token：回 401 與固定 JSON，前端與監控才分得出未登入
+        try {
+            response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+            response.setContentType("application/json");
+            response.setCharacterEncoding("utf-8");
+            response.getWriter().print(JSON.toJSONString(Result.failure(ErrorCodeEnum.SYS_ERR_TOKEN_SIGNATURE)));
+        } catch (java.io.IOException ignored) {
+            // 連線已中斷，沒有東西可回
         }
     }
 

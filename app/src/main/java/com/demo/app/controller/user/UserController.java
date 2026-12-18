@@ -1,5 +1,7 @@
 package com.demo.app.controller.user;
 
+import com.demo.app.service.permission.HasPermissionService;
+import enums.ErrorCodeEnum;
 import com.demo.app.service.user.UserService;
 import io.swagger.annotations.Api;
 import io.swagger.annotations.ApiOperation;
@@ -28,6 +30,9 @@ public class UserController {
     @Autowired
     UserService userService;
 
+    @Autowired
+    HasPermissionService ss;
+
     @PostMapping("/list")
     @ApiOperation(value = "取得用戶清單")
 //    @PreAuthorize("@ss.hasPer('default:system:account')")
@@ -39,6 +44,9 @@ public class UserController {
     @ApiOperation(value = "取得用戶明細")
 //    @PreAuthorize("@ss.hasPer('default:system:account')")
     public Result userDetail(@PathVariable Integer id) {
+        if (!ss.isSelfOrManager(id)) {
+            return Result.failure(ErrorCodeEnum.SYS_ERR_NO_PERMISSION);
+        }
         return userService.userDetail(id);
     }
 
@@ -60,6 +68,8 @@ public class UserController {
     @ApiOperation(value = "修改用户密码")
 //    @PreAuthorize("@ss.hasPer('default:system:account:edit')")
     public Result updateUserPsd(@RequestBody @Validated UpdateUserPsdDto updateUserPsdDto) {
+        // 只能改自己的密碼，id 一律取自登入者
+        updateUserPsdDto.setId(ss.currentUserId());
         return userService.updateUserPsd(updateUserPsdDto);
     }
 
@@ -67,6 +77,9 @@ public class UserController {
     @ApiOperation(value = "修改用戶圖片檔案名")
 //    @PreAuthorize("@ss.hasPer('default:system:account:edit')")
     public Result updateUserPictureFileName(@RequestBody @Validated UpdateUserPictureFileNameDto updateUserPictureFileNameDto) {
+        if (!ss.isSelfOrManager(updateUserPictureFileNameDto.getId())) {
+            return Result.failure(ErrorCodeEnum.SYS_ERR_NO_PERMISSION);
+        }
         return userService.updateUserPictureFileName(updateUserPictureFileNameDto);
     }
 
@@ -79,7 +92,7 @@ public class UserController {
 
     @PostMapping("/child")
     @ApiOperation(value = "取得學生清單")
-    //@PreAuthorize("@ss.hasPer('default:system:course')")
+    @PreAuthorize("@ss.hasPerOrManager('default:system:class')")
     public Result listUserChild(@RequestBody @Validated SearchFilter searchFilter) {
         return userService.listUserChild(searchFilter);
     }

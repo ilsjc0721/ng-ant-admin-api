@@ -34,6 +34,8 @@ ErrorCodeEnum {
     SYS_ERR_TOKEN_SIGNATURE(1010, "無效的登入憑證！"),
     SYS_ERR_REPETITION_SUBMIT(1011, "請勿重複提交請求！"),
     SYS_ERR_TOKEN_EXPIRE(1012, "登入憑證已過期！"),
+    SYS_ERR_NO_PERMISSION(1013, "沒有權限執行此操作"),
+    SYS_ERR_UPLOAD_TYPE(1014, "不支援的檔案類型"),
 
 
     /****************************** http请求错误 **************************************/
@@ -56,6 +58,9 @@ ErrorCodeEnum {
     SYS_ERR_EXPIRE_CAPTCHA(3012, "驗證碼已過期！"),
     SYS_ERR_CAPTCHA(3013, "驗證碼輸入錯誤！"),
     SYS_ERR_PASSWORD_ERROR(3014, "原密碼輸入錯誤！"),
+    SYS_ERR_LOGIN_LOCKED(3015, "登入失敗次數過多，請 15 分鐘後再試"),
+    SYS_ERR_USER_HAS_RECORD(3016, "該帳號已有費用、儲值或排課紀錄，不可刪除，請改為停用"),
+    SYS_ERR_CHILD_HAS_RECORD(3017, "學生已有排課或報名紀錄，不可刪除"),
 
     /****************************** 角色管理 **************************************/
     SYS_ERR_ROLE_REPETITION(3020, "角色名重複！"),

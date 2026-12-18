@@ -6,6 +6,7 @@ import io.swagger.annotations.ApiOperation;
 import model.dto.del.BatchDeleteDto;
 import model.dto.other.CourseEntity;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 import result.Result;
@@ -28,21 +29,21 @@ public class CourseController {
 
     @PostMapping
     @ApiOperation(value = "新增課程")
-//    @PreAuthorize("@ss.hasPer('default:system:course:add')")
+    @PreAuthorize("@ss.hasPerOrManager('default:system:course')")
     public Result insertCourse(@RequestBody @Validated CourseEntity insertCourse) {
         return courseService.insert(insertCourse);
     }
 
     @PostMapping("/del")
     @ApiOperation(value = "刪除課程")
-//    @PreAuthorize("@ss.hasPer('default:system:course:del')")
+    @PreAuthorize("@ss.hasPerOrManager('default:system:course')")
     public Result delOrder(@RequestBody @Validated BatchDeleteDto batchDelete) {
         return courseService.del(batchDelete);
     }
 
     @PutMapping
     @ApiOperation(value = "修改課程")
-//    @PreAuthorize("@ss.hasPer('default:system:course:edit')")
+    @PreAuthorize("@ss.hasPerOrManager('default:system:course')")
     public Result updateCourse(@RequestBody @Validated CourseEntity updateCourse) {
         return courseService.update(updateCourse);
     }

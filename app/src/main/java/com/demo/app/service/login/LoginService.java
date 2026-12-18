@@ -40,6 +40,10 @@ import java.util.concurrent.TimeUnit;
  **/
 @Service
 public class LoginService {
+    private static final String LOGIN_FAIL_KEY = "login_fail:";
+    private static final int MAX_LOGIN_FAIL = 10;
+    private static final int LOCK_MINUTES = 15;
+
     @Autowired
     UserMapper userMapper;
 
@@ -88,6 +92,12 @@ public class LoginService {
         }
         String userName = user.getUserName();
         String password = user.getPassword();
+        // 同一帳號連續失敗 10 次就鎖 15 分鐘，擋掉逐一嘗試密碼
+        String failKey = LOGIN_FAIL_KEY + userName;
+        Integer failCount = redisCache.getCacheObject(failKey);
+        if (failCount != null && failCount >= MAX_LOGIN_FAIL) {
+            return Result.failure(ErrorCodeEnum.SYS_ERR_LOGIN_LOCKED);
+        }
         // 用户验证
         Authentication authentication = null;
         try {
@@ -95,13 +105,15 @@ public class LoginService {
             authentication = authenticationManager
                     .authenticate(new UsernamePasswordAuthenticationToken(userName, password));
         } catch (Exception e) {
-            if (e instanceof BadCredentialsException || e.getMessage().equals(ErrorCodeEnum.SYS_ERR_LOGIN_FAIL.getMsg())) {
+            redisCache.setCacheObject(failKey, failCount == null ? 1 : failCount + 1, LOCK_MINUTES, TimeUnit.MINUTES);
+            if (e instanceof BadCredentialsException || ErrorCodeEnum.SYS_ERR_LOGIN_FAIL.getMsg().equals(e.getMessage())) {
                 throw new UserPasswordNotMatchException();
             } else {
                 throw new RuntimeException(e.getMessage());
             }
         }
 
+        redisCache.deleteObject(failKey);
         RedisUserDto redisUserDto = (RedisUserDto) authentication.getPrincipal();
 
         // 生产token

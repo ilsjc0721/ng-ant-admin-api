@@ -3,9 +3,11 @@ package com.demo.app.service.user;
 import cn.hutool.core.collection.CollectionUtil;
 import com.alibaba.fastjson.JSONObject;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.demo.app.config.jwt.JwtTokenUtils;
 import com.demo.app.mapper.department.DepartmentMapper;
 import com.demo.app.mapper.user.UserMapper;
 import com.demo.app.mapper.user.UserRoleMapper;
+import com.demo.app.service.permission.HasPermissionService;
 import com.github.pagehelper.PageHelper;
 import com.github.pagehelper.PageInfo;
 import enums.ErrorCodeEnum;
@@ -30,6 +32,7 @@ import result.Result;
 import util.SearchFilter;
 import util.SecurityUtils;
 
+import java.security.SecureRandom;
 import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.List;
@@ -59,17 +62,32 @@ public class UserService {
     @Autowired
     UserRoleMapper userRoleMapper;
 
+    @Autowired
+    HasPermissionService hasPermissionService;
+
+    @Autowired
+    JwtTokenUtils jwtTokenUtils;
+
     public Result listUser(SearchFilter searchFilter) {
-        PageHelper.startPage(searchFilter.getPageNum(), searchFilter.getPageSize());
         // 搜索条件填充
         SearchUserDto searchUserDto = new SearchUserDto();
         if (Objects.nonNull(searchFilter.getFilters())) {
             searchUserDto = getSearchUserDto(searchFilter.getFilters());
         }
 
-        // 查询所有用户信息
+        // 查询所有用户信息；分頁要緊貼查詢，條件解析失敗時才不會殘留到下一個請求
+        PageHelper.startPage(searchFilter.getPageNum(), searchFilter.getPageSize());
         List<SelectUserVo> selectUserVos = userMapper.listUser(searchUserDto);
-        if (searchUserDto.getWithRole()) {
+        if (!hasPermissionService.isManager()) {
+            // 非管理者（例如教練頁的教練下拉選單）只拿得到 id 與姓名
+            selectUserVos.replaceAll(full -> {
+                SelectUserVo nameOnly = new SelectUserVo();
+                nameOnly.setId(full.getId());
+                nameOnly.setUserChName(full.getUserChName());
+                nameOnly.setUserEnName(full.getUserEnName());
+                return nameOnly;
+            });
+        } else if (Boolean.TRUE.equals(searchUserDto.getWithRole())) {
             for (SelectUserVo selectUserVo : selectUserVos) {
                 List<UpdateRoleDto> updateRoleDtos = userRoleMapper.selectRoleName(selectUserVo.getId());
                 List<String> roleNames = updateRoleDtos.stream().map(UpdateRoleDto::getRoleName).collect(Collectors.toList());
@@ -82,6 +100,11 @@ public class UserService {
 
     public Result userDetail(Integer id) {
         DetailUserVo detailUserVo = userMapper.selectUserVoById(id);
+        if (detailUserVo == null) {
+            return Result.failure(ErrorCodeEnum.SYS_ERR_RECORD_NOT_FOUND);
+        }
+        // 寄信密碼只進不出
+        detailUserVo.setEmailKey(null);
         List<UpdateRoleDto> updateRoleDtos = userRoleMapper.selectRoleName(id);
         List<UserChildVo> userChildVoList = userMapper.selectUserChildByParentId(id);
         detailUserVo.setUserChildVoList(userChildVoList);
@@ -146,6 +169,11 @@ public class UserService {
         if (userMapper.selectCount(sameNameQuery) > 0) {
             return Result.failure(ErrorCodeEnum.SYS_ERR_ACCOUNT);
         }
+        // 明細不再回傳寄信密碼，畫面送回空白代表不變更
+        if (updateUserDto.getEmailKey() != null && updateUserDto.getEmailKey().trim().isEmpty()) {
+            updateUserDto.setEmailKey(null);
+        }
+        List<Integer> oldRoleIds = userRoleMapper.selectRoleName(updateUserDto.getId()).stream().map(UpdateRoleDto::getId).sorted().collect(Collectors.toList());
         SysUser sysUser = new SysUser();
         BeanUtils.copyProperties(updateUserDto, sysUser);
         // 修改用户基本信息
@@ -175,11 +203,21 @@ public class UserService {
                     userMapper.insertUserChild(userChild);
                 }
             }
-        } else {
+        } else if (updateUserDto.getUserChildVoList() != null && CollectionUtil.isNotEmpty(userMapper.selectUserChildByParentId(updateUserDto.getId()))) {
+            // 沒帶清單（null）視為不動；明確送空清單才是刪除，而且小孩已被排課或報名引用時不刪
+            if (userMapper.countChildRecordsByParent(updateUserDto.getId()) > 0) {
+                throw new exception.CustomException(ErrorCodeEnum.SYS_ERR_CHILD_HAS_RECORD.getMsg(), ErrorCodeEnum.SYS_ERR_CHILD_HAS_RECORD.getCode());
+            }
             userMapper.deleteUserChild(updateUserDto.getId());
         }
         if (res == CommonConstants.DeleteCodeStatus.IS_NOT_DELETE) {
             return Result.failure(ErrorCodeEnum.SYS_ERR_UPDATE_FAILED);
+        }
+        // 被停用或角色有變動時，讓該帳號既有的登入失效
+        boolean roleChanged = CollectionUtil.isNotEmpty(updateUserDto.getRoleId())
+                && !oldRoleIds.equals(updateUserDto.getRoleId().stream().sorted().collect(Collectors.toList()));
+        if (Boolean.FALSE.equals(updateUserDto.getAvailable()) || roleChanged) {
+            jwtTokenUtils.kickUser(updateUserDto.getId(), null);
         }
         return Result.success();
     }
@@ -198,6 +236,8 @@ public class UserService {
         if (res == CommonConstants.DeleteCodeStatus.IS_NOT_DELETE) {
             return Result.failure(ErrorCodeEnum.SYS_ERR_UPDATE_FAILED);
         }
+        // 其他裝置上的登入失效，目前這個登入保留
+        jwtTokenUtils.kickUser(updateUserPsdDto.getId(), SecurityUtils.getLoginUser().getToken());
         return Result.success();
     }
 
@@ -213,7 +253,19 @@ public class UserService {
     }
 
     public Result delUser(BatchDeleteDto batchDeleteDto) {
-        userMapper.deleteBatchIds(batchDeleteDto.getIds());
+        List<Integer> ids = batchDeleteDto.getIds();
+        if (CollectionUtil.isEmpty(ids)) {
+            return Result.success();
+        }
+        if (ids.contains(hasPermissionService.currentUserId())) {
+            return Result.failure(ErrorCodeEnum.SYS_ERR_DEL_ACCOUNT);
+        }
+        // 硬刪除會讓費用、儲值、排課紀錄從報表消失，有紀錄的帳號只能停用
+        if (userMapper.countUserRecords(ids) > 0) {
+            return Result.failure(ErrorCodeEnum.SYS_ERR_USER_HAS_RECORD);
+        }
+        userMapper.deleteBatchIds(ids);
+        ids.forEach(id -> jwtTokenUtils.kickUser(id, null));
         return Result.success();
     }
 
@@ -328,11 +380,25 @@ public class UserService {
     public Result resetUserPsd(ResetUserPsdDto resetUserPsdDto) {
         SysUser sysUser = new SysUser();
         sysUser.setId(resetUserPsdDto.getId());
-        sysUser.setPassword(passwordEncoder.encode("a123456"));
+        // 每次產生不同的臨時密碼回給管理者轉交，不再使用固定密碼
+        String tempPassword = randomPassword();
+        sysUser.setPassword(passwordEncoder.encode(tempPassword));
         int res = userMapper.updateById(sysUser);
         if (res == CommonConstants.DeleteCodeStatus.IS_NOT_DELETE) {
             return Result.failure(ErrorCodeEnum.SYS_ERR_UPDATE_FAILED);
         }
-        return Result.success();
+        jwtTokenUtils.kickUser(resetUserPsdDto.getId(), null);
+        return Result.success(tempPassword);
+    }
+
+    /** 10 碼臨時密碼，去掉容易看錯的 0 O 1 l I */
+    private static String randomPassword() {
+        String chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
+        SecureRandom random = new SecureRandom();
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < 10; i++) {
+            sb.append(chars.charAt(random.nextInt(chars.length())));
+        }
+        return sb.toString();
     }
 }

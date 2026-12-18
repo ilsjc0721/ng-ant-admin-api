@@ -10,6 +10,10 @@ import util.ServletUtils;
 import util.StringUtils;
 
 import javax.servlet.http.HttpServletRequest;
+import util.SecurityUtils;
+
+import java.util.Arrays;
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 
@@ -50,6 +54,36 @@ public class HasPermissionService {
             return false;
         }
         return hasAnyPermissions(redisUser.getPermissions(), permission);
+    }
+
+    /** 只有後台管理者才會有的權限碼，任一個成立就視為管理者 */
+    private static final List<String> MANAGER_CODES = Arrays.asList(
+            "default:system:account:edit", "default:system:account:add", "default:system:account:del",
+            "default:system:role-manager:set-role", "default:system:menu:edit");
+
+    /**
+     * 是否為後台管理者。
+     * 正式資料庫的選單權限碼無法事先確認，所以各端點都用「該頁權限碼 或 管理者」判斷，避免管理者被鎖在外面。
+     */
+    public boolean isManager() {
+        Set<String> permissions = SecurityUtils.getLoginUser().getPermissions();
+        return permissions != null && MANAGER_CODES.stream().anyMatch(permissions::contains);
+    }
+
+    /** 具備指定權限碼，或是管理者 */
+    public boolean hasPerOrManager(String permission) {
+        Set<String> permissions = SecurityUtils.getLoginUser().getPermissions();
+        return (permissions != null && permissions.contains(permission)) || isManager();
+    }
+
+    /** 登入者的使用者 id */
+    public Integer currentUserId() {
+        return SecurityUtils.getLoginUser().getUser().getId();
+    }
+
+    /** 是否為本人，或是管理者 */
+    public boolean isSelfOrManager(Integer userId) {
+        return Objects.equals(currentUserId(), userId) || isManager();
     }
 
     /**

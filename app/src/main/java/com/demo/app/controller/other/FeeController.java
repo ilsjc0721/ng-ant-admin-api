@@ -5,6 +5,8 @@ import io.swagger.annotations.Api;
 import io.swagger.annotations.ApiOperation;
 import model.dto.del.BatchDeleteDto;
 import model.dto.other.*;
+import com.alibaba.fastjson.JSONObject;
+import com.demo.app.service.permission.HasPermissionService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
@@ -20,6 +22,16 @@ public class FeeController {
 
     @Autowired
     FeeService feeService;
+
+    @Autowired
+    HasPermissionService ss;
+
+    /** 沒有費用總表權限的人（教練、家長）只能查自己的費用 */
+    private void restrictToSelf(SearchFeeReportDto searchFeeReportDto) {
+        if (!ss.hasPerOrManager("default:system:fee")) {
+            searchFeeReportDto.setUserId(ss.currentUserId());
+        }
+    }
 
     @PostMapping
     @ApiOperation(value = "費用總表")
@@ -39,6 +51,7 @@ public class FeeController {
     @ApiOperation(value = "教練費")
     //@PreAuthorize("@ss.hasPer('default:system:fee-coach')")
     public Result getCoachFee(@RequestBody @Validated SearchFeeReportDto searchFeeReportDto) {
+        restrictToSelf(searchFeeReportDto);
         return feeService.getCoachFee(searchFeeReportDto);
     }
 
@@ -46,12 +59,13 @@ public class FeeController {
     @ApiOperation(value = "學費")
     //@PreAuthorize("@ss.hasPer('default:system:fee-tuition')")
     public Result getTuitionFee(@RequestBody @Validated SearchFeeReportDto searchFeeReportDto) {
+        restrictToSelf(searchFeeReportDto);
         return feeService.getTuitionFee(searchFeeReportDto);
     }
 
     @PostMapping("/mail")
     @ApiOperation(value = "費用郵件通知")
-    //@PreAuthorize("@ss.hasPer('default:system:fee-tuition')")
+    @PreAuthorize("@ss.hasPerOrManager('default:system:fee')")
     public Result sendFeeMail(@RequestBody @Validated FeeMailRequest feeMailRequest) {
         return feeService.sendFeeMail(feeMailRequest);
     }
@@ -60,6 +74,13 @@ public class FeeController {
     @ApiOperation(value = "取得點數歷程")
     //@PreAuthorize("@ss.hasPer('default:system:apply')")
     public Result getDeposit(@RequestBody @Validated SearchFilter searchFilter) {
+        // 沒有儲值管理權限的人只能查自己的點數紀錄
+        if (!ss.hasPerOrManager("default:system:deposit")) {
+            if (searchFilter.getFilters() == null) {
+                searchFilter.setFilters(new JSONObject());
+            }
+            searchFilter.getFilters().put("userId", ss.currentUserId());
+        }
         return feeService.getDeposit(searchFilter);
     }
 
@@ -67,6 +88,9 @@ public class FeeController {
     @ApiOperation(value = "取得點數")
 //    @PreAuthorize("@ss.hasPer('default:system:account')")
     public Result getSummaryDeposit(@PathVariable Integer id) {
+        if (!ss.hasPerOrManager("default:system:deposit")) {
+            id = ss.currentUserId();
+        }
         return feeService.getSummaryDeposit(id);
     }
 

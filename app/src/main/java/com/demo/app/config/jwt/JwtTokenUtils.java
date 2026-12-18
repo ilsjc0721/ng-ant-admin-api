@@ -91,12 +91,43 @@ public class JwtTokenUtils {
     }
 
 
+    /** 一次登入最長可用時間；持續使用也不會超過，避免登入狀態永不過期 */
+    private static final long MAX_LOGIN_MILLIS = 24L * 60 * 60 * 1000;
+
     public RedisUserDto getRedisUser(String token) {
         RedisUserDto redisUserDto = redisCache.getCacheObject(token);
         if (Objects.nonNull(redisUserDto)) {
+            Long loginTime = redisUserDto.getLoginTime();
+            if (loginTime != null && System.currentTimeMillis() - loginTime > MAX_LOGIN_MILLIS) {
+                redisCache.deleteObject(token);
+                return null;
+            }
             return redisUserDto;
         }
         return null;
+    }
+
+    /**
+     * 讓指定使用者的登入全部失效（停用、刪除、改角色、改密碼時用）。
+     * shortcut: 直接掃 Redis 的 token key，使用者數量大到會拖慢 Redis 時改成維護 userId 對 token 的索引
+     *
+     * @param exceptToken 要保留的 token（改自己密碼時保留目前這個登入），沒有就傳 null
+     */
+    public void kickUser(Integer userId, String exceptToken) {
+        for (String key : redisCache.keys("eyJ*")) {
+            if (key.equals(exceptToken)) {
+                continue;
+            }
+            try {
+                Object cached = redisCache.getCacheObject(key);
+                if (cached instanceof RedisUserDto && ((RedisUserDto) cached).getUser() != null
+                        && Objects.equals(((RedisUserDto) cached).getUser().getId(), userId)) {
+                    redisCache.deleteObject(key);
+                }
+            } catch (Exception ignored) {
+                // 不是登入資料的 key，略過
+            }
+        }
     }
 
 

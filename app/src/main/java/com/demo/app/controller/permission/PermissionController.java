@@ -1,5 +1,6 @@
 package com.demo.app.controller.permission;
 
+import com.demo.app.service.permission.HasPermissionService;
 import com.demo.app.service.permission.PermissionService;
 import io.swagger.annotations.Api;
 import io.swagger.annotations.ApiOperation;
@@ -18,6 +19,9 @@ import util.SearchFilter;
 @Api(value = "SysPermissionUpController", tags = "權限管理")
 @RequestMapping("/api/sysPermission")
 public class PermissionController {
+
+    @Autowired
+    HasPermissionService hasPermissionService;
 
     @Autowired
     PermissionService permissionService;
@@ -60,6 +64,10 @@ public class PermissionController {
     @GetMapping("/menu/{userId}")
     @ApiOperation(value = "取得用戶功能權限")
     public Result selectUserMenuPer(@PathVariable Integer userId) {
+        // 只能取自己的選單，管理者除外
+        if (!hasPermissionService.isManager()) {
+            userId = hasPermissionService.currentUserId();
+        }
         return permissionService.selectUserMenuPer(userId);
     }
 

@@ -93,20 +93,17 @@ public class SecurityConfig extends WebSecurityConfigurerAdapter {
                 // 阿里巴巴 druid
                 .antMatchers("/api/login/").permitAll()
                 .antMatchers("/api/login").permitAll()
-                .antMatchers("/api/file/**").permitAll()
+                // 已上傳的圖片用 <img> 顯示，帶不了 token，所以只放行讀取；上傳與下載都要登入
+                .antMatchers(HttpMethod.GET, "/api/file/**").permitAll()
+                // 其餘 /api 一律要登入，不讓下面的靜態資源副檔名規則（*.png 等）放行到 API
+                .antMatchers("/api/**").authenticated()
 
                 .antMatchers("/druid/**").permitAll()
                 .antMatchers("/default/**").permitAll()
                 .antMatchers("/").permitAll()
-                // swagger 文档
-                .antMatchers("/swagger-ui.html").permitAll()
-                .antMatchers("/swagger-resources/**").permitAll()
-                .antMatchers("swagger/**").permitAll()
-                .antMatchers("/webjars/**").permitAll()
-                .antMatchers("/swagger-ui.html/*").permitAll()
-                .antMatchers("/swagger-resources").permitAll()
-                .antMatchers("/*/api-docs").permitAll()
-                .antMatchers("/v2/api-docs-ext").permitAll()
+                // swagger 文件不對匿名開放：放在靜態資源規則之前，否則 swagger-ui.html 會被 *.html 放行
+                .antMatchers("/swagger-ui.html", "/swagger-ui.html/**", "/swagger-resources", "/swagger-resources/**",
+                        "/webjars/**", "/*/api-docs", "/v2/api-docs-ext").authenticated()
                 // 静态资源等等
                 .antMatchers(
                         HttpMethod.GET,

@@ -10,6 +10,8 @@ import model.vo.sys.DetailUserVo;
 import model.vo.sys.SelectUserVo;
 import model.vo.sys.UserChildVo;
 
+import org.apache.ibatis.annotations.Param;
+
 import java.util.List;
 
 /**
@@ -25,6 +27,12 @@ public interface UserMapper extends BaseMapper<SysUser> {
 
     List<UserChildVo> listUserChild(String name);
     List<UserChildVo> selectUserChildByParentId(Integer id);
+
+    /** 這些帳號名下的費用、儲值、帶課紀錄筆數 */
+    Integer countUserRecords(@Param("ids") List<Integer> ids);
+
+    /** 這位家長的小孩被排課或報名引用的筆數 */
+    Integer countChildRecordsByParent(@Param("parentId") Integer parentId);
 
     void deleteUserChild(Integer id);
 
