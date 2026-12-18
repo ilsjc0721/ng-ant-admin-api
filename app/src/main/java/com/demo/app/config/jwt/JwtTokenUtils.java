@@ -13,6 +13,7 @@ import util.StringUtils;
 import java.security.Key;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
@@ -60,6 +61,9 @@ public class JwtTokenUtils {
         Long expireTime = user.getLoginTime() + (long) TokenEnum.EXPIRATION.getTime() * TokenEnum.MILLIS_SECOND.getTime();
         user.setExpireTime(expireTime);
         refreshToken(user);
+        String indexKey = USER_TOKENS_KEY + user.getUser().getId();
+        redisCache.setCacheMapValue(indexKey, token, 1);
+        redisCache.expire(indexKey, MAX_LOGIN_MILLIS, TimeUnit.MILLISECONDS);
         return token;
     }
 
@@ -107,40 +111,31 @@ public class JwtTokenUtils {
         return null;
     }
 
+    /** 每位使用者目前有哪些 token，踢人時用（Redis 的 key 是序列化過的，無法用樣式掃描） */
+    private static final String USER_TOKENS_KEY = "login_tokens:";
+
     /**
      * 讓指定使用者的登入全部失效（停用、刪除、改角色、改密碼時用）。
-     * shortcut: 直接掃 Redis 的 token key，使用者數量大到會拖慢 Redis 時改成維護 userId 對 token 的索引
+     * 只踢得到這版上線後才登入的；更早的登入沒有索引，靠 24 小時上限自然失效。
      *
      * @param exceptToken 要保留的 token（改自己密碼時保留目前這個登入），沒有就傳 null
      */
     public void kickUser(Integer userId, String exceptToken) {
-        for (String key : redisCache.keys("eyJ*")) {
-            if (key.equals(exceptToken)) {
-                continue;
-            }
-            try {
-                Object cached = redisCache.getCacheObject(key);
-                if (cached instanceof RedisUserDto && ((RedisUserDto) cached).getUser() != null
-                        && Objects.equals(((RedisUserDto) cached).getUser().getId(), userId)) {
-                    redisCache.deleteObject(key);
-                }
-            } catch (Exception ignored) {
-                // 不是登入資料的 key，略過
+        String indexKey = USER_TOKENS_KEY + userId;
+        Map<String, Object> tokens = redisCache.getCacheMap(indexKey);
+        if (tokens == null) {
+            return;
+        }
+        for (String token : tokens.keySet()) {
+            if (!token.equals(exceptToken)) {
+                redisCache.deleteObject(token);
             }
         }
-    }
-
-
-    /**
-     * 从token中获取用户名
-     */
-    public static String getUsername(String token) {
-        try {
-            return getTokenBody(token).getSubject();
-        } catch (ExpiredJwtException e) {
-            return e.getClaims().getSubject();
+        redisCache.deleteObject(indexKey);
+        if (exceptToken != null && tokens.containsKey(exceptToken)) {
+            redisCache.setCacheMapValue(indexKey, exceptToken, 1);
+            redisCache.expire(indexKey, MAX_LOGIN_MILLIS, TimeUnit.MILLISECONDS);
         }
-
     }
 
     /**
