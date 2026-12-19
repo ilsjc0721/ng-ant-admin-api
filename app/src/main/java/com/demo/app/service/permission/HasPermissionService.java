@@ -56,14 +56,13 @@ public class HasPermissionService {
         return hasAnyPermissions(redisUser.getPermissions(), permission);
     }
 
-    /** 只有後台管理者才會有的權限碼，任一個成立就視為管理者 */
+    /** 只有後台管理者才會有的權限碼，任一個成立就視為管理者（正式環境的教練也有帳號新增／編輯／刪除，所以那三個不算） */
     private static final List<String> MANAGER_CODES = Arrays.asList(
-            "default:system:account:edit", "default:system:account:add", "default:system:account:del",
             "default:system:role-manager:set-role", "default:system:menu:edit");
 
     /**
      * 是否為後台管理者。
-     * 正式資料庫的選單權限碼無法事先確認，所以各端點都用「該頁權限碼 或 管理者」判斷，避免管理者被鎖在外面。
+     * 各端點都用「該頁權限碼 或 管理者」判斷，避免管理者被鎖在外面。
      */
     public boolean isManager() {
         Set<String> permissions = SecurityUtils.getLoginUser().getPermissions();
@@ -81,9 +80,9 @@ public class HasPermissionService {
         return SecurityUtils.getLoginUser().getUser().getId();
     }
 
-    /** 是否為本人，或是管理者 */
+    /** 是否為本人，或有帳號管理頁權限，或是管理者 */
     public boolean isSelfOrManager(Integer userId) {
-        return Objects.equals(currentUserId(), userId) || isManager();
+        return Objects.equals(currentUserId(), userId) || hasPerOrManager("default:system:account");
     }
 
     /**

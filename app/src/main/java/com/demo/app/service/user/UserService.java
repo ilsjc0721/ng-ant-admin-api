@@ -35,6 +35,8 @@ import util.SecurityUtils;
 import java.security.SecureRandom;
 import java.sql.Timestamp;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -78,8 +80,8 @@ public class UserService {
         // 查询所有用户信息；分頁要緊貼查詢，條件解析失敗時才不會殘留到下一個請求
         PageHelper.startPage(searchFilter.getPageNum(), searchFilter.getPageSize());
         List<SelectUserVo> selectUserVos = userMapper.listUser(searchUserDto);
-        if (!hasPermissionService.isManager()) {
-            // 非管理者（例如教練頁的教練下拉選單）只拿得到 id 與姓名
+        if (!hasPermissionService.hasPerOrManager("default:system:account")) {
+            // 沒有帳號管理頁權限的人（例如教練頁的教練下拉選單）只拿得到 id 與姓名
             selectUserVos.replaceAll(full -> {
                 SelectUserVo nameOnly = new SelectUserVo();
                 nameOnly.setId(full.getId());
@@ -115,6 +117,7 @@ public class UserService {
 
     @Transactional(rollbackFor = Exception.class)
     public Result insertUser(InsertUserDto insertUserDto) {
+        assertCanManage(Collections.emptyList(), insertUserDto.getRoleId());
         if (isUniqueUserName(insertUserDto.getUserName())) {
             return Result.failure(ErrorCodeEnum.SYS_ERR_ACCOUNT);
         }
@@ -161,6 +164,8 @@ public class UserService {
             updateUserDto.setRoleId(null);
             updateUserDto.setEmailAccount(null);
             updateUserDto.setEmailKey(null);
+        } else {
+            assertCanManage(Collections.singletonList(updateUserDto.getId()), updateUserDto.getRoleId());
         }
         // user_name 有唯一鍵，先擋下來回可讀的訊息，否則會直接 500
         QueryWrapper<SysUser> sameNameQuery = new QueryWrapper<SysUser>()
@@ -260,6 +265,7 @@ public class UserService {
         if (ids.contains(hasPermissionService.currentUserId())) {
             return Result.failure(ErrorCodeEnum.SYS_ERR_DEL_ACCOUNT);
         }
+        assertCanManage(ids, null);
         // 硬刪除會讓費用、儲值、排課紀錄從報表消失，有紀錄的帳號只能停用
         if (userMapper.countUserRecords(ids) > 0) {
             return Result.failure(ErrorCodeEnum.SYS_ERR_USER_HAS_RECORD);
@@ -267,6 +273,23 @@ public class UserService {
         userMapper.deleteBatchIds(ids);
         ids.forEach(id -> jwtTokenUtils.kickUser(id, null));
         return Result.success();
+    }
+
+    // 與前端寫死的角色 id 一致：3 = 教練、4 = 家長
+    private static final List<Integer> NON_MANAGER_ROLE_IDS = Arrays.asList(3, 4);
+
+    /** 正式環境的教練也有帳號編輯權限；非管理者只能經手教練、家長帳號，不能動管理者帳號或指派其他角色 */
+    private void assertCanManage(List<Integer> targetUserIds, List<Integer> newRoleIds) {
+        if (hasPermissionService.isManager()) {
+            return;
+        }
+        boolean denied = newRoleIds != null && !NON_MANAGER_ROLE_IDS.containsAll(newRoleIds);
+        for (Integer userId : targetUserIds) {
+            denied |= userRoleMapper.selectRoleName(userId).stream().anyMatch(role -> !NON_MANAGER_ROLE_IDS.contains(role.getId()));
+        }
+        if (denied) {
+            throw new exception.CustomException(ErrorCodeEnum.SYS_ERR_NO_PERMISSION.getMsg(), ErrorCodeEnum.SYS_ERR_NO_PERMISSION.getCode());
+        }
     }
 
     public Result listUserChild(SearchFilter searchFilter){
@@ -378,6 +401,7 @@ public class UserService {
     }
 
     public Result resetUserPsd(ResetUserPsdDto resetUserPsdDto) {
+        assertCanManage(Collections.singletonList(resetUserPsdDto.getId()), null);
         SysUser sysUser = new SysUser();
         sysUser.setId(resetUserPsdDto.getId());
         // 每次產生不同的臨時密碼回給管理者轉交，不再使用固定密碼
