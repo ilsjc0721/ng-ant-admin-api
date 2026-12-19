@@ -56,7 +56,7 @@ public class PermissionController {
 
     @PostMapping("/del")
     @ApiOperation(value = "删除功能權限")
-    @PreAuthorize("@ss.hasPer('default:system:menu:del')")
+    @PreAuthorize("@ss.hasPer('default:system:menu:delete')")
     public Result delSysPermission(@RequestBody @Validated BatchDeleteDto batchDeleteDto){
         return permissionService.deleteSysPermissionByIds(batchDeleteDto.getIds());
     }
